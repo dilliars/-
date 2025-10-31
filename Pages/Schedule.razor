@@ -1,0 +1,214 @@
+@page "/schedule"
+@using DanceStudioBlazor.Services
+@using DanceStudioBlazor.Models
+@inject IScheduleService ScheduleService
+@inject IDanceStyleService DanceStyleService
+
+<PageTitle>Расписание - Танцевальная студия "Meow"</PageTitle>
+
+<div class="page-header">
+    <div class="container">
+        <h1>Расписание занятий</h1>
+        <p>Выберите удобное время для занятий</p>
+    </div>
+</div>
+
+<div class="schedule-controls">
+    <div class="container">
+        <div class="date-picker">
+            <label for="selectedDate">Выберите дату:</label>
+            <input type="date" id="selectedDate" value="@selectedDate.ToString("yyyy-MM-dd")" @onchange="OnDateChanged" />
+        </div>
+        
+        <div class="style-filter">
+            <label for="styleFilter">Фильтр по стилю:</label>
+            <select id="styleFilter" value="@selectedStyleId" @onchange="OnStyleChanged">
+                <option value="0">Все стили</option>
+                @if (danceStyles != null)
+                {
+                    @foreach (var style in danceStyles.Where(s => s.IsActive))
+                    {
+                        <option value="@style.Id">@style.Name</option>
+                    }
+                }
+            </select>
+        </div>
+    </div>
+</div>
+
+<div class="schedule-section">
+    <div class="container">
+        @if (scheduleItems != null && scheduleItems.Any())
+        {
+            <div class="schedule-grid">
+                @foreach (var item in filteredScheduleItems)
+                {
+                    <div class="schedule-card">
+                        <div class="schedule-header">
+                            <h3>@item.DanceStyle?.Name</h3>
+                            <span class="time">@item.TimeRange</span>
+                        </div>
+                        <div class="schedule-content">
+                            <p><strong>День:</strong> @item.DayOfWeekName</p>
+                            @if (item.Instructor != null || item.Trainer != null)
+                            {
+                                var instructor = item.Instructor ?? item.Trainer;
+                                <p><strong>Инструктор:</strong> @instructor!.FirstName @instructor.LastName</p>
+                            }
+                            <p><strong>Максимум участников:</strong> @item.MaxParticipants</p>
+                            @if (item.IsRecurring)
+                            {
+                                <p><strong>Тип:</strong> Регулярное занятие</p>
+                                @if (item.StartDate.HasValue && item.EndDate.HasValue)
+                                {
+                                    <p><strong>Период:</strong> @item.StartDate.Value.ToString("dd.MM.yyyy") - @item.EndDate.Value.ToString("dd.MM.yyyy")</p>
+                                }
+                            }
+                            else if (item.StartDate.HasValue)
+                            {
+                                <p><strong>Дата:</strong> @item.StartDate.Value.ToString("dd.MM.yyyy")</p>
+                            }
+                            @if (!string.IsNullOrEmpty(item.Description))
+                            {
+                                <p>@item.Description</p>
+                            }
+                        </div>
+                        <div class="schedule-actions">
+                            <button class="btn btn-primary" @onclick="() => BookClass(item.Id)">
+                                Записаться
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else if (isLoading)
+        {
+            <div class="loading">
+                <div class="spinner"></div>
+                <p>Загрузка расписания...</p>
+            </div>
+        }
+        else if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="error-message" style="background-color: #f8d7da; color: #721c24; padding: 1.5rem; border-radius: 5px; margin: 2rem 0;">
+                <strong>Ошибка загрузки:</strong> @errorMessage
+                <br />
+                <small>Проверьте, что API запущен и доступен по адресу https://localhost:7027</small>
+                <br />
+                <button class="btn btn-primary" style="margin-top: 1rem;" @onclick="LoadData">Попробовать снова</button>
+            </div>
+        }
+        else if (!filteredScheduleItems.Any())
+        {
+            <div class="no-data">
+                <p>На выбранную дату занятий не найдено</p>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private List<DanceStudioBlazor.Models.ScheduleItem>? scheduleItems;
+    private List<DanceStudioBlazor.Models.DanceStyle>? danceStyles;
+    private DateTime selectedDate = DateTime.Today;
+    private int selectedStyleId = 0;
+    private bool isLoading = true;
+
+    private IEnumerable<DanceStudioBlazor.Models.ScheduleItem> filteredScheduleItems
+    {
+        get
+        {
+            if (scheduleItems == null) return Enumerable.Empty<DanceStudioBlazor.Models.ScheduleItem>();
+            
+            // Получаем день недели для выбранной даты (0=Воскресенье, 1=Понедельник и т.д.)
+            var selectedDayOfWeek = (int)selectedDate.DayOfWeek;
+            
+            return scheduleItems.Where(item => 
+            {
+                // Фильтр по дню недели
+                var matchesDayOfWeek = item.DayOfWeek == selectedDayOfWeek;
+                
+                // Для рекуррентных занятий проверяем период
+                if (item.IsRecurring)
+                {
+                    var inPeriod = (!item.StartDate.HasValue || item.StartDate.Value.Date <= selectedDate.Date) &&
+                                   (!item.EndDate.HasValue || item.EndDate.Value.Date >= selectedDate.Date);
+                    matchesDayOfWeek = matchesDayOfWeek && inPeriod;
+                }
+                else
+                {
+                    // Для одноразовых занятий проверяем точную дату
+                    matchesDayOfWeek = item.StartDate.HasValue && item.StartDate.Value.Date == selectedDate.Date;
+                }
+                
+                return matchesDayOfWeek &&
+                       (selectedStyleId == 0 || item.DanceStyleId == selectedStyleId) &&
+                       item.IsActive;
+            });
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private string? errorMessage;
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        errorMessage = null;
+        
+        try
+        {
+            var scheduleTask = ScheduleService.GetScheduleItemsAsync();
+            var stylesTask = DanceStyleService.GetDanceStylesAsync();
+            
+            await Task.WhenAll(scheduleTask, stylesTask);
+            
+            scheduleItems = await scheduleTask;
+            danceStyles = await stylesTask;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            Console.WriteLine($"Ошибка при загрузке данных расписания: {ex.Message}");
+            scheduleItems = new List<ScheduleItem>();
+            danceStyles = new List<DanceStyle>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task OnDateChanged(ChangeEventArgs e)
+    {
+        if (e.Value != null && DateTime.TryParse(e.Value.ToString(), out var newDate))
+        {
+            selectedDate = newDate;
+            // Не перезагружаем все данные, только обновляем фильтрацию
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnStyleChanged(ChangeEventArgs e)
+    {
+        if (e.Value != null && int.TryParse(e.Value.ToString(), out var newStyleId))
+        {
+            selectedStyleId = newStyleId;
+            // Не перезагружаем все данные, только обновляем фильтрацию
+            StateHasChanged();
+        }
+    }
+
+    private void BookClass(int scheduleItemId)
+    {
+        // Здесь будет логика записи на занятие
+        // Пока что просто показываем сообщение
+        // В реальном приложении здесь будет форма записи или модальное окно
+        Console.WriteLine($"Запись на занятие {scheduleItemId}");
+    }
+}

@@ -1,0 +1,1249 @@
+@page "/profile"
+@using DanceStudioBlazor.Services
+@using DanceStudioBlazor.Models
+@inject IAuthService AuthService
+@inject IBookingService BookingService
+@inject IPaymentService PaymentService
+@inject IReviewService ReviewService
+@inject IAdminService AdminService
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JSRuntime
+
+<PageTitle>Профиль - Танцевальная студия "Meow"</PageTitle>
+
+@if (!AuthService.IsAuthenticated || AuthService.CurrentUser == null)
+{
+    <div style="display: flex; align-items: center; justify-content: center; min-height: 70vh;">
+        <div style="text-align: center; padding: 2rem;">
+            <h2>Необходима авторизация</h2>
+            <p>Для доступа к профилю необходимо войти в систему.</p>
+            <a href="/login" class="btn btn-primary">Войти</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="page-header">
+        <div class="container">
+            <h1>Мой профиль</h1>
+            <p>Добро пожаловать, @AuthService.CurrentUser.FirstName!</p>
+        </div>
+    </div>
+
+    <div class="profile-section">
+        <div class="container">
+            <div class="profile-layout">
+                <!-- Боковая панель с информацией о пользователе -->
+                <aside class="profile-sidebar">
+                    <div class="profile-card">
+                        <div class="profile-avatar">
+                            <div class="avatar-placeholder">
+                                @GetUserInitials()
+                            </div>
+                        </div>
+                        <h2>@AuthService.CurrentUser.FirstName @AuthService.CurrentUser.LastName</h2>
+                        <p class="user-role">@AuthService.CurrentUser.Role</p>
+                        <p class="user-email">@AuthService.CurrentUser.Email</p>
+                    </div>
+
+                    <div class="profile-menu">
+                        <a href="#bookings" class="menu-item @(activeSection == "bookings" ? "active" : "")" @onclick='() => SetActiveSection("bookings")' @onclick:preventDefault="true">Мои записи</a>
+                        <a href="#payments" class="menu-item @(activeSection == "payments" ? "active" : "")" @onclick='() => SetActiveSection("payments")' @onclick:preventDefault="true">Оплаты</a>
+                        <a href="#reviews" class="menu-item @(activeSection == "reviews" ? "active" : "")" @onclick='() => SetActiveSection("reviews")' @onclick:preventDefault="true">Отзывы</a>
+                        <a href="#settings" class="menu-item @(activeSection == "settings" ? "active" : "")" @onclick='() => SetActiveSection("settings")' @onclick:preventDefault="true">Настройки</a>
+                    </div>
+                </aside>
+
+                <!-- Основной контент -->
+                <main class="profile-content">
+                    <!-- Мои записи -->
+                    @if (activeSection == "bookings")
+                    {
+                    <section id="bookings" class="content-section">
+                        <h2>Мои записи на занятия</h2>
+                        @if (isLoadingBookings)
+                        {
+                            <div class="loading">
+                                <div class="spinner"></div>
+                                <p>Загрузка записей...</p>
+                            </div>
+                        }
+                        else if (!string.IsNullOrEmpty(bookingsError))
+                        {
+                            <div class="error-message" style="background-color: #f8d7da; color: #721c24; padding: 1rem; border-radius: 5px;">
+                                @bookingsError
+                            </div>
+                        }
+                        else if (myBookings != null && myBookings.Any())
+                        {
+                            <div class="bookings-list">
+                                @foreach (var booking in myBookings)
+                                {
+                                    <div class="booking-card">
+                                        <div class="booking-info">
+                                            <h3>@(booking.ScheduleItem?.DanceStyle?.Name ?? "Неизвестное занятие")</h3>
+                                            <p><strong>Дата:</strong> @booking.ScheduledDate.ToString("dd.MM.yyyy HH:mm")</p>
+                                            <p><strong>Статус:</strong> <span class="status-badge @GetStatusClass(booking.Status)">@booking.Status</span></p>
+                                            @if (!string.IsNullOrEmpty(booking.Notes))
+                                            {
+                                                <p><strong>Примечания:</strong> @booking.Notes</p>
+                                            }
+                                        </div>
+                                        <div class="booking-actions">
+                                            @if (booking.Status == "Активна")
+                                            {
+                                                <button class="btn btn-outline" @onclick="() => CancelBooking(booking.Id)">Отменить</button>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="empty-state">
+                                <p>У вас пока нет записей на занятия.</p>
+                                <a href="/schedule" class="btn btn-primary">Записаться на занятие</a>
+                            </div>
+                        }
+                    </section>
+                    }
+
+                    <!-- Оплаты -->
+                    @if (activeSection == "payments")
+                    {
+                    <section id="payments" class="content-section">
+                        <h2>История платежей</h2>
+                        <button class="btn btn-primary" style="margin-bottom: 1rem;" @onclick="ShowPaymentModal">Оплатить тариф</button>
+                        @if (isLoadingPayments)
+                        {
+                            <div class="loading">
+                                <div class="spinner"></div>
+                                <p>Загрузка платежей...</p>
+                            </div>
+                        }
+                        else if (!string.IsNullOrEmpty(paymentsError))
+                        {
+                            <div class="error-message" style="background-color: #f8d7da; color: #721c24; padding: 1rem; border-radius: 5px;">
+                                @paymentsError
+                            </div>
+                        }
+                        else if (myPayments != null && myPayments.Any())
+                        {
+                            <div class="payments-list">
+                                @foreach (var payment in myPayments.OrderByDescending(p => p.PaymentDate))
+                                {
+                                    <div class="payment-card">
+                                        <div class="payment-info">
+                                            <h3>@(payment.Tariff?.Name ?? "Тариф")</h3>
+                                            <p><strong>Сумма:</strong> @payment.Amount.ToString("C")</p>
+                                            <p><strong>Дата:</strong> @payment.PaymentDate.ToString("dd.MM.yyyy HH:mm")</p>
+                                            <p><strong>Способ оплаты:</strong> @payment.PaymentMethod</p>
+                                            <p><strong>Статус:</strong> <span class="status-badge @GetPaymentStatusClass(payment.Status)">@payment.Status</span></p>
+                                            <p><strong>Действует до:</strong> @payment.ValidTo.ToString("dd.MM.yyyy")</p>
+                                            <p><strong>Осталось занятий:</strong> @payment.RemainingClasses</p>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="empty-state">
+                                <p>У вас пока нет платежей.</p>
+                            </div>
+                        }
+                    </section>
+                    }
+
+                    <!-- Отзывы -->
+                    @if (activeSection == "reviews")
+                    {
+                    <section id="reviews" class="content-section">
+                        <h2>Отзывы</h2>
+                        <button class="btn btn-primary" style="margin-bottom: 1rem;" @onclick="ShowReviewModal">Оставить отзыв</button>
+                        @if (isLoadingReviews)
+                        {
+                            <div class="loading">
+                                <div class="spinner"></div>
+                                <p>Загрузка отзывов...</p>
+                            </div>
+                        }
+                        else if (reviews != null && reviews.Any())
+                        {
+                            <div class="reviews-list">
+                                @foreach (var review in reviews.OrderByDescending(r => r.CreatedAt))
+                                {
+                                    <div class="review-card">
+                                        <div class="review-header">
+                                            <h3>@review.AuthorName</h3>
+                                            <div class="rating">
+                                                @for (int i = 1; i <= 5; i++)
+                                                {
+                                                    <span style="color: @(i <= review.Rating ? "#ffd700" : "#ddd");">★</span>
+                                                }
+                                            </div>
+                                        </div>
+                                        <p class="review-text">@review.Text</p>
+                                        <p class="review-date">@review.CreatedAt.ToString("dd.MM.yyyy")</p>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="empty-state">
+                                <p>Отзывов пока нет.</p>
+                            </div>
+                        }
+                    </section>
+                    }
+
+                    <!-- Настройки -->
+                    @if (activeSection == "settings")
+                    {
+                    <section id="settings" class="content-section">
+                        <h2>Настройки профиля</h2>
+                        <div class="settings-form">
+                            <div class="form-group">
+                                <label for="settingsFirstName">Имя</label>
+                                <input type="text" id="settingsFirstName" class="form-control" @bind="settingsModel.FirstName" />
+                                @if (settingsErrors.ContainsKey("FirstName"))
+                                {
+                                    <span class="field-validation-error">@settingsErrors["FirstName"]</span>
+                                }
+                            </div>
+                            <div class="form-group">
+                                <label for="settingsLastName">Фамилия</label>
+                                <input type="text" id="settingsLastName" class="form-control" @bind="settingsModel.LastName" />
+                                @if (settingsErrors.ContainsKey("LastName"))
+                                {
+                                    <span class="field-validation-error">@settingsErrors["LastName"]</span>
+                                }
+                            </div>
+                            <div class="form-group">
+                                <label for="settingsEmail">Email</label>
+                                <input type="email" id="settingsEmail" class="form-control" value="@AuthService.CurrentUser?.Email" disabled />
+                                <small class="form-text text-muted">Email нельзя изменить</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="settingsPhone">Телефон</label>
+                                <input type="tel" id="settingsPhone" class="form-control" @bind="settingsModel.PhoneNumber" />
+                            </div>
+                            <div class="form-actions">
+                                <button class="btn btn-primary" @onclick="SaveSettings" disabled="@isSavingSettings">
+                                    @(isSavingSettings ? "Сохранение..." : "Сохранить изменения")
+                                </button>
+                            </div>
+                            @if (!string.IsNullOrEmpty(settingsMessage))
+                            {
+                                <div class="alert @(settingsMessage.Contains("успешно") ? "alert-success" : "alert-danger")" style="margin-top: 1rem;">
+                                    @settingsMessage
+                                </div>
+                            }
+                        </div>
+                    </section>
+                    }
+
+                    <!-- Быстрые действия -->
+                    @if (activeSection == "")
+                    {
+                    <section class="content-section quick-actions">
+                        <h2>Быстрые действия</h2>
+                        <div class="actions-grid">
+                            <a href="/schedule" class="action-card">
+                                <div class="action-icon">📅</div>
+                                <h3>Расписание</h3>
+                                <p>Посмотреть расписание занятий</p>
+                            </a>
+                            <a href="/dance-styles" class="action-card">
+                                <div class="action-icon">💃</div>
+                                <h3>Стили танцев</h3>
+                                <p>Изучить доступные стили</p>
+                            </a>
+                            <a href="#payments" class="action-card">
+                                <div class="action-icon">💳</div>
+                                <h3>Оплаты</h3>
+                                <p>История платежей</p>
+                            </a>
+                            <a href="#settings" class="action-card">
+                                <div class="action-icon">⚙️</div>
+                                <h3>Настройки</h3>
+                                <p>Управление профилем</p>
+                            </a>
+                        </div>
+                    </section>
+                    }
+                </main>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+.profile-section {
+    padding: 3rem 0;
+}
+
+.profile-layout {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    gap: 2rem;
+    margin-top: 2rem;
+}
+
+.profile-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.profile-card {
+    background: white;
+    padding: 2rem;
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    text-align: center;
+}
+
+.profile-avatar {
+    margin-bottom: 1rem;
+}
+
+.avatar-placeholder {
+    width: 100px;
+    height: 100px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2rem;
+    font-weight: bold;
+    margin: 0 auto;
+}
+
+.profile-card h2 {
+    margin: 1rem 0 0.5rem 0;
+    color: #2c3e50;
+}
+
+.user-role {
+    color: #667eea;
+    font-weight: 500;
+    margin: 0.5rem 0;
+}
+
+.user-email {
+    color: #7f8c8d;
+    font-size: 0.9rem;
+    margin-top: 0.5rem;
+}
+
+.profile-menu {
+    background: white;
+    padding: 1rem;
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+}
+
+.menu-item {
+    display: block;
+    padding: 0.75rem 1rem;
+    color: #2c3e50;
+    text-decoration: none;
+    border-radius: 5px;
+    transition: background-color 0.3s;
+    margin-bottom: 0.5rem;
+}
+
+.menu-item:hover {
+    background-color: #f0f0f0;
+}
+
+.menu-item.active {
+    background-color: #667eea;
+    color: white;
+}
+
+.profile-content {
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+}
+
+.content-section {
+    background: white;
+    padding: 2rem;
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+}
+
+.content-section h2 {
+    margin-bottom: 1.5rem;
+    color: #2c3e50;
+}
+
+.bookings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.booking-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1.5rem;
+    background: #f8f9fa;
+    border-radius: 8px;
+    border-left: 4px solid #667eea;
+}
+
+.booking-info h3 {
+    margin: 0 0 0.5rem 0;
+    color: #2c3e50;
+}
+
+.booking-info p {
+    margin: 0.25rem 0;
+    color: #7f8c8d;
+}
+
+.status-badge {
+    display: inline-block;
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+.status-badge.active {
+    background-color: #d4edda;
+    color: #155724;
+}
+
+.status-badge.cancelled {
+    background-color: #f8d7da;
+    color: #721c24;
+}
+
+.empty-state {
+    text-align: center;
+    padding: 3rem;
+    color: #7f8c8d;
+}
+
+.quick-actions {
+    margin-top: 2rem;
+}
+
+.actions-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1.5rem;
+}
+
+.action-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 1.5rem;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    text-decoration: none;
+    border-radius: 10px;
+    transition: transform 0.3s, box-shadow 0.3s;
+    text-align: center;
+}
+
+.action-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+}
+
+.action-icon {
+    font-size: 2.5rem;
+    margin-bottom: 1rem;
+}
+
+.action-card h3 {
+    margin: 0.5rem 0;
+    color: white;
+}
+
+.action-card p {
+    margin: 0;
+    opacity: 0.9;
+    font-size: 0.9rem;
+}
+
+@@media (max-width: 768px) {
+    .profile-layout {
+        grid-template-columns: 1fr;
+    }
+    
+    .profile-sidebar {
+        order: 2;
+    }
+    
+    .profile-content {
+        order: 1;
+    }
+    
+    .actions-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+.payments-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.payment-card {
+    padding: 1.5rem;
+    background: #f8f9fa;
+    border-radius: 8px;
+    border-left: 4px solid #28a745;
+}
+
+.reviews-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.review-card {
+    padding: 1.5rem;
+    background: #f8f9fa;
+    border-radius: 8px;
+    border-left: 4px solid #ffc107;
+}
+
+.review-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.5rem;
+}
+
+.rating {
+    font-size: 1.2rem;
+}
+
+.review-text {
+    margin: 0.5rem 0;
+    color: #2c3e50;
+}
+
+.review-date {
+    font-size: 0.875rem;
+    color: #7f8c8d;
+    margin-top: 0.5rem;
+}
+
+.settings-form {
+    max-width: 500px;
+}
+
+.form-group {
+    margin-bottom: 1.5rem;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 0.5rem;
+    color: #2c3e50;
+    font-weight: 500;
+}
+
+.form-control {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid #dee2e6;
+    border-radius: 5px;
+    font-size: 1rem;
+}
+
+.form-control:disabled {
+    background-color: #e9ecef;
+    cursor: not-allowed;
+}
+
+.form-text {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+    color: #6c757d;
+}
+
+.form-actions {
+    margin-top: 1.5rem;
+}
+
+.alert {
+    padding: 1rem;
+    border-radius: 5px;
+    margin-bottom: 1rem;
+}
+
+.alert-success {
+    background-color: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+}
+
+.alert-danger {
+    background-color: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
+}
+
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.modal-content {
+    background: white;
+    border-radius: 10px;
+    width: 90%;
+    max-width: 500px;
+    max-height: 90vh;
+    overflow-y: auto;
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1.5rem;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.modal-close {
+    background: none;
+    border: none;
+    font-size: 1.5rem;
+    cursor: pointer;
+    color: #6c757d;
+}
+
+.modal-body {
+    padding: 1.5rem;
+}
+
+.modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 1rem;
+    padding: 1.5rem;
+    border-top: 1px solid #dee2e6;
+}
+
+.field-validation-error {
+    color: #dc3545;
+    font-size: 0.875rem;
+    margin-top: 0.25rem;
+    display: block;
+}
+
+.star-rating {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 1rem 0;
+}
+
+.star {
+    font-size: 2.5rem;
+    color: #ddd;
+    cursor: pointer;
+    transition: all 0.2s;
+    user-select: none;
+    line-height: 1;
+    display: inline-block;
+}
+
+.star:hover {
+    transform: scale(1.1);
+}
+
+.star.active,
+.star.highlighted {
+    color: #ffd700;
+}
+
+.star-rating .star.active,
+.star-rating .star.highlighted {
+    text-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
+}
+
+.rating-text {
+    margin-left: 1rem;
+    color: #6c757d;
+    font-size: 1rem;
+    font-weight: 500;
+}
+
+</style>
+
+<!-- Модальное окно оплаты -->
+@if (showPaymentModal)
+{
+    <div class="modal-overlay" @onclick="ClosePaymentModal">
+        <div class="modal-content" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h3>Оплата тарифа</h3>
+                <button class="modal-close" @onclick="ClosePaymentModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                @if (tariffs == null || !tariffs.Any())
+                {
+                    <p>Загрузка тарифов...</p>
+                }
+                else
+                {
+                    <div class="form-group">
+                        <label for="paymentTariff">Выберите тариф *</label>
+                        <select id="paymentTariff" class="form-control" value="@paymentModel.TariffId" @onchange="OnTariffSelected">
+                            <option value="0">Выберите тариф</option>
+                            @foreach (var tariff in tariffs.Where(t => t.IsActive))
+                            {
+                                <option value="@tariff.Id">@tariff.Name - @tariff.Price.ToString("C") (@tariff.NumberOfClasses занятий, @tariff.ValidityDays дн.)</option>
+                            }
+                        </select>
+                        @if (paymentErrors.ContainsKey("TariffId"))
+                        {
+                            <span class="field-validation-error">@paymentErrors["TariffId"]</span>
+                        }
+                    </div>
+                    @if (selectedTariff != null)
+                    {
+                        <div class="form-group">
+                            <label>Сумма к оплате</label>
+                            <input type="text" class="form-control" value="@selectedTariff.Price.ToString("C")" disabled />
+                        </div>
+                    }
+                    <div class="form-group">
+                        <label for="paymentMethod">Способ оплаты *</label>
+                        <select id="paymentMethod" class="form-control" @bind="paymentModel.PaymentMethod">
+                            <option value="Онлайн">Онлайн</option>
+                            <option value="Карта">Карта</option>
+                            <option value="Наличные">Наличные</option>
+                        </select>
+                    </div>
+                    @if (paymentErrors.ContainsKey("General"))
+                    {
+                        <div class="alert alert-danger">@paymentErrors["General"]</div>
+                    }
+                }
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" @onclick="ClosePaymentModal">Отмена</button>
+                <button class="btn btn-primary" @onclick="ProcessPayment" disabled="@isProcessingPayment">
+                    @(isProcessingPayment ? "Обработка..." : "Оплатить")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Модальное окно отзыва -->
+@if (showReviewModal)
+{
+    <div class="modal-overlay" @onclick="CloseReviewModal">
+        <div class="modal-content" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h3>Оставить отзыв</h3>
+                <button class="modal-close" @onclick="CloseReviewModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Оценка *</label>
+                    <div class="star-rating">
+                        @for (int i = 1; i <= 5; i++)
+                        {
+                            var starIndex = i;
+                            var isActive = starIndex <= (hoveredRating > 0 ? hoveredRating : reviewModel.Rating);
+                            var starClass = $"star {(starIndex <= reviewModel.Rating ? "active" : "")} {(isActive ? "highlighted" : "")}";
+                            <span class="@starClass"
+                                  @onclick="() => SelectRating(starIndex)"
+                                  @onmouseover="() => HoverRating(starIndex)"
+                                  @onmouseout="() => ClearHoverRating()"
+                                  title="@starIndex звезд">★</span>
+                        }
+                        @if (reviewModel.Rating > 0)
+                        {
+                            <span class="rating-text">(@reviewModel.Rating из 5)</span>
+                        }
+                    </div>
+                    @if (reviewErrors.ContainsKey("Rating"))
+                    {
+                        <span class="field-validation-error">@reviewErrors["Rating"]</span>
+                    }
+                </div>
+                <div class="form-group">
+                    <label for="reviewText">Текст отзыва *</label>
+                    <textarea id="reviewText" class="form-control" rows="5" @bind="reviewModel.Text"></textarea>
+                    @if (reviewErrors.ContainsKey("Text"))
+                    {
+                        <span class="field-validation-error">@reviewErrors["Text"]</span>
+                    }
+                </div>
+                @if (reviewErrors.ContainsKey("General"))
+                {
+                    <div class="alert alert-danger">@reviewErrors["General"]</div>
+                }
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline" @onclick="CloseReviewModal">Отмена</button>
+                <button class="btn btn-primary" @onclick="SubmitReview" disabled="@isSubmittingReview">
+                    @(isSubmittingReview ? "Отправка..." : "Отправить")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoadingBookings = false;
+    private string? bookingsError;
+    private List<Booking>? myBookings;
+
+    private async Task LoadBookings()
+    {
+        isLoadingBookings = true;
+        bookingsError = null;
+        
+        try
+        {
+            myBookings = await BookingService.GetMyBookingsAsync();
+        }
+        catch (Exception ex)
+        {
+            bookingsError = $"Ошибка при загрузке записей: {ex.Message}";
+            myBookings = new List<Booking>();
+        }
+        finally
+        {
+            isLoadingBookings = false;
+        }
+    }
+
+    private string GetStatusClass(string status)
+    {
+        return status.ToLower() switch
+        {
+            "активна" => "active",
+            "отменена" => "cancelled",
+            _ => ""
+        };
+    }
+
+    private async Task CancelBooking(int bookingId)
+    {
+        try
+        {
+            var success = await BookingService.CancelBookingAsync(bookingId);
+            if (success)
+            {
+                await LoadBookings(); // Перезагружаем список
+            }
+            else
+            {
+                bookingsError = "Не удалось отменить бронирование. Попробуйте позже.";
+            }
+        }
+        catch (Exception ex)
+        {
+            bookingsError = $"Ошибка при отмене бронирования: {ex.Message}";
+        }
+    }
+
+    private string GetUserInitials()
+    {
+        if (AuthService.CurrentUser == null)
+            return "??";
+        
+        var first = !string.IsNullOrEmpty(AuthService.CurrentUser.FirstName) 
+            ? AuthService.CurrentUser.FirstName[0].ToString() 
+            : "?";
+        var last = !string.IsNullOrEmpty(AuthService.CurrentUser.LastName) 
+            ? AuthService.CurrentUser.LastName[0].ToString() 
+            : "?";
+        
+        return $"{first}{last}";
+    }
+
+    // Навигация по секциям
+    private string activeSection = "bookings";
+
+    private void SetActiveSection(string section)
+    {
+        activeSection = section;
+        StateHasChanged();
+    }
+
+    // Оплаты
+    private List<Payment>? myPayments;
+    private bool isLoadingPayments = false;
+    private string? paymentsError;
+    private bool showPaymentModal = false;
+    private bool isProcessingPayment = false;
+    private List<Tariff>? tariffs;
+    private Tariff? selectedTariff;
+    private CreatePaymentRequest paymentModel = new();
+    private Dictionary<string, string> paymentErrors = new();
+
+    private async Task LoadPayments()
+    {
+        isLoadingPayments = true;
+        paymentsError = null;
+        
+        try
+        {
+            myPayments = await PaymentService.GetMyPaymentsAsync();
+            if (tariffs == null)
+            {
+                tariffs = await AdminService.GetAllTariffsAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            paymentsError = $"Ошибка при загрузке платежей: {ex.Message}";
+            myPayments = new List<Payment>();
+        }
+        finally
+        {
+            isLoadingPayments = false;
+        }
+    }
+
+    private void ShowPaymentModal()
+    {
+        paymentModel = new CreatePaymentRequest { PaymentMethod = "Онлайн" };
+        paymentErrors.Clear();
+        if (tariffs == null)
+        {
+            _ = LoadPayments();
+        }
+        showPaymentModal = true;
+    }
+
+    private void ClosePaymentModal()
+    {
+        showPaymentModal = false;
+        paymentModel = new CreatePaymentRequest();
+        selectedTariff = null;
+        paymentErrors.Clear();
+    }
+
+    private void OnTariffSelected(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var tariffId) && tariffId > 0)
+        {
+            paymentModel.TariffId = tariffId;
+            selectedTariff = tariffs?.FirstOrDefault(t => t.Id == tariffId);
+            if (selectedTariff != null)
+            {
+                paymentModel.Amount = selectedTariff.Price;
+            }
+        }
+        else
+        {
+            paymentModel.TariffId = 0;
+            selectedTariff = null;
+        }
+    }
+
+    private async Task ProcessPayment()
+    {
+        paymentErrors.Clear();
+        isProcessingPayment = true;
+
+        if (paymentModel.TariffId == 0)
+        {
+            paymentErrors["TariffId"] = "Выберите тариф";
+            isProcessingPayment = false;
+            return;
+        }
+
+        try
+        {
+            var success = await PaymentService.CreatePaymentAsync(paymentModel);
+            if (success)
+            {
+                ClosePaymentModal();
+                await LoadPayments();
+                paymentsError = null;
+            }
+            else
+            {
+                paymentErrors["General"] = "Ошибка при создании платежа. Попробуйте позже.";
+            }
+        }
+        catch (Exception ex)
+        {
+            paymentErrors["General"] = $"Ошибка: {ex.Message}";
+        }
+        finally
+        {
+            isProcessingPayment = false;
+        }
+    }
+
+    private string GetPaymentStatusClass(string status)
+    {
+        return status.ToLower() switch
+        {
+            "оплачено" => "active",
+            "ожидает" => "cancelled",
+            _ => ""
+        };
+    }
+
+    // Отзывы
+    private List<Review>? reviews;
+    private bool isLoadingReviews = false;
+    private bool showReviewModal = false;
+    private bool isSubmittingReview = false;
+    private CreateReviewRequest reviewModel = new();
+    private Dictionary<string, string> reviewErrors = new();
+    private int hoveredRating = 0;
+
+    private async Task LoadReviews()
+    {
+        isLoadingReviews = true;
+        
+        try
+        {
+            reviews = await ReviewService.GetReviewsAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Ошибка при загрузке отзывов: {ex.Message}");
+            reviews = new List<Review>();
+        }
+        finally
+        {
+            isLoadingReviews = false;
+        }
+    }
+
+    private void ShowReviewModal()
+    {
+        if (AuthService.CurrentUser != null)
+        {
+            reviewModel = new CreateReviewRequest
+            {
+                AuthorName = $"{AuthService.CurrentUser.FirstName} {AuthService.CurrentUser.LastName}",
+                Rating = 0
+            };
+        }
+        reviewErrors.Clear();
+        hoveredRating = 0;
+        showReviewModal = true;
+    }
+
+    private void SelectRating(int rating)
+    {
+        reviewModel.Rating = rating;
+        StateHasChanged();
+    }
+
+    private void HoverRating(int rating)
+    {
+        hoveredRating = rating;
+        StateHasChanged();
+    }
+
+    private void ClearHoverRating()
+    {
+        hoveredRating = 0;
+        StateHasChanged();
+    }
+
+    private void CloseReviewModal()
+    {
+        showReviewModal = false;
+        reviewModel = new CreateReviewRequest();
+        reviewErrors.Clear();
+    }
+
+    private async Task SubmitReview()
+    {
+        reviewErrors.Clear();
+        isSubmittingReview = true;
+
+        if (reviewModel.Rating < 1 || reviewModel.Rating > 5)
+        {
+            reviewErrors["Rating"] = "Выберите оценку от 1 до 5";
+            isSubmittingReview = false;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(reviewModel.Text))
+        {
+            reviewErrors["Text"] = "Текст отзыва обязателен";
+            isSubmittingReview = false;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(reviewModel.AuthorName) && AuthService.CurrentUser != null)
+        {
+            reviewModel.AuthorName = $"{AuthService.CurrentUser.FirstName} {AuthService.CurrentUser.LastName}";
+        }
+
+        try
+        {
+            var success = await ReviewService.CreateReviewAsync(reviewModel);
+            if (success)
+            {
+                CloseReviewModal();
+                await LoadReviews();
+            }
+            else
+            {
+                reviewErrors["General"] = "Ошибка при отправке отзыва. Попробуйте позже.";
+            }
+        }
+        catch (Exception ex)
+        {
+            reviewErrors["General"] = $"Ошибка: {ex.Message}";
+        }
+        finally
+        {
+            isSubmittingReview = false;
+        }
+    }
+
+    // Настройки
+    private SettingsModel settingsModel = new();
+    private Dictionary<string, string> settingsErrors = new();
+    private string? settingsMessage;
+    private bool isSavingSettings = false;
+
+    private async Task SaveSettings()
+    {
+        settingsErrors.Clear();
+        settingsMessage = null;
+        isSavingSettings = true;
+
+        if (string.IsNullOrWhiteSpace(settingsModel.FirstName))
+        {
+            settingsErrors["FirstName"] = "Имя обязательно";
+        }
+
+        if (string.IsNullOrWhiteSpace(settingsModel.LastName))
+        {
+            settingsErrors["LastName"] = "Фамилия обязательна";
+        }
+
+        if (settingsErrors.Any())
+        {
+            isSavingSettings = false;
+            return;
+        }
+
+        try
+        {
+            // Обновляем через AdminService (нужно добавить метод обновления пользователя)
+            // Или создаем отдельный UserService
+            // Пока что просто обновляем локально для демонстрации
+            if (AuthService.CurrentUser != null)
+            {
+                AuthService.CurrentUser.FirstName = settingsModel.FirstName;
+                AuthService.CurrentUser.LastName = settingsModel.LastName;
+                AuthService.CurrentUser.PhoneNumber = settingsModel.PhoneNumber;
+                
+                // Сохраняем в localStorage
+                var userJson = System.Text.Json.JsonSerializer.Serialize(AuthService.CurrentUser);
+                await JSRuntime.InvokeVoidAsync("localStorage.setItem", "auth_user", userJson);
+                
+                settingsMessage = "Настройки успешно сохранены!";
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            settingsMessage = $"Ошибка при сохранении: {ex.Message}";
+        }
+        finally
+        {
+            isSavingSettings = false;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Инициализируем авторизацию при загрузке страницы
+        await AuthService.InitializeAsync();
+        
+        if (!AuthService.IsAuthenticated || AuthService.CurrentUser == null)
+        {
+            // Редирект обработается в App.razor
+            return;
+        }
+        
+        // Загружаем начальные данные
+        await LoadBookings();
+        
+        // Инициализируем модель настроек
+        settingsModel = new SettingsModel
+        {
+            FirstName = AuthService.CurrentUser.FirstName,
+            LastName = AuthService.CurrentUser.LastName,
+            PhoneNumber = AuthService.CurrentUser.PhoneNumber ?? string.Empty
+        };
+        
+        // Обновляем состояние для корректного отображения роли
+        StateHasChanged();
+    }
+
+    // Загружаем данные при переключении секций
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            if (activeSection == "payments")
+            {
+                await LoadPayments();
+            }
+            else if (activeSection == "reviews")
+            {
+                await LoadReviews();
+            }
+        }
+        else
+        {
+            // Загружаем данные при переключении секций
+            if (activeSection == "payments" && myPayments == null)
+            {
+                await LoadPayments();
+            }
+            else if (activeSection == "reviews" && reviews == null)
+            {
+                await LoadReviews();
+            }
+        }
+    }
+
+    public class SettingsModel
+    {
+        public string FirstName { get; set; } = string.Empty;
+        public string LastName { get; set; } = string.Empty;
+        public string PhoneNumber { get; set; } = string.Empty;
+    }
+}

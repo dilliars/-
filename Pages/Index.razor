@@ -1,0 +1,135 @@
+﻿@page "/"
+@using DanceStudioBlazor.Services
+@using DanceStudioBlazor.Models
+@using DanceStudioBlazor.Shared
+@inject IDanceStyleService DanceStyleService
+@inject IAuthService AuthService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Танцевальная студия "Meow"</PageTitle>
+
+<div class="hero-section">
+    <div class="container">
+        <div class="hero-content">
+            <h1 class="hero-title">Добро пожаловать в танцевальную студию "Meow"</h1>
+            <p class="hero-subtitle">Откройте для себя мир танца и самовыражения</p>
+            <div class="hero-buttons">
+                <a href="/dance-styles" class="btn btn-primary">Наши стили</a>
+                <a href="/schedule" class="btn btn-secondary">Расписание</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="features-section">
+    <div class="container">
+        <h2 class="section-title">Почему выбирают нас?</h2>
+        <div class="features-grid">
+            <div class="feature-card">
+                <div class="feature-icon">💃</div>
+                <h3>Профессиональные тренеры</h3>
+                <p>Опытные инструкторы с многолетним стажем</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🎵</div>
+                <h3>Разнообразие стилей</h3>
+                <p>От классических до современных направлений</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">👥</div>
+                <h3>Групповые занятия</h3>
+                <p>Обучение в дружеской атмосфере</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🏆</div>
+                <h3>Индивидуальный подход</h3>
+                <p>Персональные программы для каждого</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="dance-styles-preview">
+    <div class="container">
+        <h2 class="section-title">Популярные стили</h2>
+        @if (isLoading)
+        {
+            <div class="text-center" style="padding: 2rem;">
+                <div class="spinner" style="margin: 0 auto;"></div>
+                <p>Загрузка стилей танцев...</p>
+            </div>
+        }
+        else if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="error-message" style="background-color: #f8d7da; color: #721c24; padding: 1rem; border-radius: 5px; margin: 2rem 0;">
+                <strong>Ошибка загрузки:</strong> @errorMessage
+                <br />
+                <small>Проверьте, что API запущен и доступен по адресу https://localhost:7027</small>
+            </div>
+        }
+        else if (danceStyles != null && danceStyles.Any())
+        {
+            <div class="styles-grid">
+                @foreach (var style in danceStyles.Take(3))
+                {
+                    <DanceStyleCard Style="@style" ShowActions="false" />
+                }
+            </div>
+            <div class="text-center">
+                <a href="/dance-styles" class="btn btn-outline">Посмотреть все стили</a>
+            </div>
+        }
+        else
+        {
+            <p class="text-center" style="padding: 2rem;">Стили танцев не найдены</p>
+        }
+    </div>
+</div>
+
+@code {
+    private List<DanceStyle>? danceStyles;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Инициализируем авторизацию
+        await AuthService.InitializeAsync();
+        
+        // Если пользователь авторизован, не загружаем данные - редирект в OnAfterRenderAsync
+        if (AuthService.IsAuthenticated)
+        {
+            return;
+        }
+
+        try
+        {
+            danceStyles = await DanceStyleService.GetDanceStylesAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            Console.WriteLine($"Ошибка на главной странице: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Перезагружаем состояние авторизации
+            await AuthService.InitializeAsync();
+            
+            if (AuthService.IsAuthenticated)
+            {
+                // Делаем редирект после первого рендера
+                await Task.Delay(100);
+                NavigationManager.NavigateTo("/profile", forceLoad: true);
+            }
+        }
+    }
+}

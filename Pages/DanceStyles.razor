@@ -1,0 +1,81 @@
+@page "/dance-styles"
+@using DanceStudioBlazor.Services
+@using DanceStudioBlazor.Models
+@using DanceStudioBlazor.Shared
+@inject IDanceStyleService DanceStyleService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Стили танцев - Танцевальная студия "Meow"</PageTitle>
+
+<div class="page-header">
+    <div class="container">
+        <h1>Наши стили танцев</h1>
+        <p>Выберите направление, которое вам по душе</p>
+    </div>
+</div>
+
+<div class="dance-styles-section">
+    <div class="container">
+        @if (danceStyles != null && danceStyles.Any())
+        {
+            <div class="styles-grid">
+                @foreach (var style in danceStyles.Where(s => s.IsActive))
+                {
+                    <DanceStyleCard Style="@style" OnViewSchedule="ViewSchedule" />
+                }
+            </div>
+        }
+        else if (isLoading)
+        {
+            <div class="loading">
+                <div class="spinner"></div>
+                <p>Загрузка стилей танцев...</p>
+            </div>
+        }
+        else if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="error-message" style="background-color: #f8d7da; color: #721c24; padding: 1.5rem; border-radius: 5px; margin: 2rem 0;">
+                <strong>Ошибка загрузки:</strong> @errorMessage
+                <br />
+                <small>Проверьте, что API запущен и доступен по адресу https://localhost:7027</small>
+                <br />
+                <button class="btn btn-primary" style="margin-top: 1rem;" @onclick="OnInitializedAsync">Попробовать снова</button>
+            </div>
+        }
+        else
+        {
+            <div class="no-data">
+                <p>Стили танцев не найдены</p>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private List<DanceStyle>? danceStyles;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            danceStyles = await DanceStyleService.GetDanceStylesAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            Console.WriteLine($"Ошибка при загрузке стилей: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ViewSchedule(int danceStyleId)
+    {
+        // Переход к расписанию с фильтром по стилю танца
+        NavigationManager.NavigateTo($"/schedule?style={danceStyleId}");
+    }
+}

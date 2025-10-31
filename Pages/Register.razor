@@ -1,0 +1,328 @@
+@page "/register"
+@using DanceStudioBlazor.Services
+@using DanceStudioBlazor.Models
+@using System.ComponentModel.DataAnnotations
+@inject IAuthService AuthService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Регистрация - Танцевальная студия "Meow"</PageTitle>
+
+<div class="page-header">
+    <div class="container">
+        <h1>Регистрация</h1>
+        <p>Создайте аккаунт для записи на занятия</p>
+    </div>
+</div>
+
+<div class="register-section">
+    <div class="container">
+        <div class="register-form-container">
+            <form @onsubmit="HandleSubmit" class="register-form">
+                <div class="form-group">
+                    <label for="firstName">Имя *</label>
+                    <input type="text" id="firstName" @bind="model.FirstName" required />
+                    @if (validationErrors.TryGetValue("FirstName", out var firstNameError))
+                    {
+                        <span class="field-validation-error">@firstNameError</span>
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label for="lastName">Фамилия *</label>
+                    <input type="text" id="lastName" @bind="model.LastName" required />
+                    @if (validationErrors.TryGetValue("LastName", out var lastNameError))
+                    {
+                        <span class="field-validation-error">@lastNameError</span>
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label for="email">Email *</label>
+                    <input type="email" id="email" @bind="model.Email" required />
+                    @if (validationErrors.TryGetValue("Email", out var emailError))
+                    {
+                        <span class="field-validation-error">@emailError</span>
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label for="phone">Телефон</label>
+                    <input type="tel" id="phone" @bind="model.PhoneNumber" />
+                    @if (validationErrors.TryGetValue("PhoneNumber", out var phoneError))
+                    {
+                        <span class="field-validation-error">@phoneError</span>
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Пароль *</label>
+                    <input type="password" id="password" @bind="model.Password" required />
+                    @if (validationErrors.TryGetValue("Password", out var passwordError))
+                    {
+                        <span class="field-validation-error">@passwordError</span>
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label for="confirmPassword">Подтвердите пароль *</label>
+                    <input type="password" id="confirmPassword" @bind="model.ConfirmPassword" required />
+                    @if (validationErrors.TryGetValue("ConfirmPassword", out var confirmPasswordError))
+                    {
+                        <span class="field-validation-error">@confirmPasswordError</span>
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label for="role">Роль</label>
+                    <select id="role" @bind="model.Role">
+                        <option value="Ученик">Ученик</option>
+                        <option value="Тренер">Тренер</option>
+                        <option value="Администратор">Администратор</option>
+                    </select>
+                </div>
+
+                @if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    <div class="error-message">
+                        @errorMessage
+                    </div>
+                }
+
+                @if (!string.IsNullOrEmpty(successMessage))
+                {
+                    <div class="success-message">
+                        @successMessage
+                    </div>
+                }
+
+                <button type="submit" class="btn btn-primary" disabled="@isLoading">
+                    @if (isLoading)
+                    {
+                        <span>Регистрация...</span>
+                    }
+                    else
+                    {
+                        <span>Зарегистрироваться</span>
+                    }
+                </button>
+
+                <div class="form-footer">
+                    <p>Уже есть аккаунт? <a href="/login">Войти</a></p>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<style>
+.register-section {
+    padding: 3rem 0;
+}
+
+.register-form-container {
+    max-width: 500px;
+    margin: 0 auto;
+}
+
+.register-form {
+    background: white;
+    padding: 2rem;
+    border-radius: 10px;
+    box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+}
+
+.form-group {
+    margin-bottom: 1.5rem;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 0.5rem;
+    color: #2c3e50;
+    font-weight: 500;
+}
+
+.form-group input,
+.form-group select {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid #dee2e6;
+    border-radius: 5px;
+    font-size: 1rem;
+    transition: border-color 0.3s;
+}
+
+.form-group input:focus,
+.form-group select:focus {
+    outline: none;
+    border-color: #667eea;
+    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+}
+
+.error-message {
+    background-color: #f8d7da;
+    color: #721c24;
+    padding: 0.75rem;
+    border-radius: 5px;
+    margin-bottom: 1rem;
+    border: 1px solid #f5c6cb;
+}
+
+.success-message {
+    background-color: #d4edda;
+    color: #155724;
+    padding: 0.75rem;
+    border-radius: 5px;
+    margin-bottom: 1rem;
+    border: 1px solid #c3e6cb;
+}
+
+.form-footer {
+    text-align: center;
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid #dee2e6;
+}
+
+.form-footer a {
+    color: #667eea;
+    text-decoration: none;
+}
+
+.form-footer a:hover {
+    text-decoration: underline;
+}
+
+button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.field-validation-error {
+    color: #dc3545;
+    font-size: 0.875rem;
+    margin-top: 0.25rem;
+    display: block;
+}
+</style>
+
+@code {
+    private RegisterModel model = new();
+    private bool isLoading = false;
+    private string errorMessage = string.Empty;
+    private string successMessage = string.Empty;
+    private Dictionary<string, string> validationErrors = new();
+
+    private async Task HandleSubmit()
+    {
+        isLoading = true;
+        errorMessage = string.Empty;
+        successMessage = string.Empty;
+        validationErrors.Clear();
+
+        // Простая валидация
+        if (string.IsNullOrWhiteSpace(model.FirstName))
+        {
+            validationErrors["FirstName"] = "Имя обязательно";
+        }
+        if (string.IsNullOrWhiteSpace(model.LastName))
+        {
+            validationErrors["LastName"] = "Фамилия обязательна";
+        }
+        if (string.IsNullOrWhiteSpace(model.Email))
+        {
+            validationErrors["Email"] = "Email обязателен";
+        }
+        else if (!model.Email.Contains("@") || !model.Email.Contains("."))
+        {
+            validationErrors["Email"] = "Некорректный email";
+        }
+        if (string.IsNullOrWhiteSpace(model.Password))
+        {
+            validationErrors["Password"] = "Пароль обязателен";
+        }
+        else if (model.Password.Length < 6)
+        {
+            validationErrors["Password"] = "Пароль должен содержать минимум 6 символов";
+        }
+        if (string.IsNullOrWhiteSpace(model.ConfirmPassword))
+        {
+            validationErrors["ConfirmPassword"] = "Подтверждение пароля обязательно";
+        }
+        else if (model.Password != model.ConfirmPassword)
+        {
+            validationErrors["ConfirmPassword"] = "Пароли не совпадают";
+            validationErrors["Password"] = "Пароли не совпадают";
+        }
+
+        if (validationErrors.Any())
+        {
+            isLoading = false;
+            return;
+        }
+
+        try
+        {
+
+            var registerRequest = new RegisterRequest
+            {
+                FirstName = model.FirstName,
+                LastName = model.LastName,
+                Email = model.Email,
+                PhoneNumber = model.PhoneNumber,
+                Password = model.Password,
+                ConfirmPassword = model.ConfirmPassword,
+                Role = model.Role
+            };
+
+            var response = await AuthService.RegisterAsync(registerRequest);
+            
+            if (response != null && response.User != null)
+            {
+                successMessage = $"Регистрация прошла успешно! Вы автоматически вошли в систему как {response.User.Role}.";
+                // Обновляем состояние компонента
+                await AuthService.InitializeAsync(); // Перезагружаем состояние авторизации
+                StateHasChanged();
+                // Автоматический переход на профиль после небольшой задержки
+                await Task.Delay(1500); // Даем пользователю увидеть сообщение об успехе
+                NavigationManager.NavigateTo("/profile", forceLoad: true);
+            }
+            else
+            {
+                errorMessage = "Произошла ошибка при регистрации. Возможно, пользователь с таким email уже существует.";
+            }
+        }
+        catch (Exception)
+        {
+            errorMessage = "Произошла ошибка при регистрации. Попробуйте еще раз.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    public class RegisterModel
+    {
+        [Required(ErrorMessage = "Имя обязательно")]
+        public string FirstName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Фамилия обязательна")]
+        public string LastName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Email обязателен")]
+        [EmailAddress(ErrorMessage = "Некорректный email")]
+        public string Email { get; set; } = string.Empty;
+
+        public string PhoneNumber { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Пароль обязателен")]
+        [MinLength(6, ErrorMessage = "Пароль должен содержать минимум 6 символов")]
+        public string Password { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Подтверждение пароля обязательно")]
+        public string ConfirmPassword { get; set; } = string.Empty;
+
+        public string Role { get; set; } = "Ученик";
+    }
+}

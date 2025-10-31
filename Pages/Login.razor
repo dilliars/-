@@ -1,0 +1,250 @@
+@page "/login"
+@using DanceStudioBlazor.Services
+@using DanceStudioBlazor.Models
+@using System.ComponentModel.DataAnnotations
+@inject IAuthService AuthService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Вход - Танцевальная студия "Meow"</PageTitle>
+
+<div class="page-header">
+    <div class="container">
+        <h1>Вход в систему</h1>
+        <p>Войдите в свой аккаунт</p>
+    </div>
+</div>
+
+<div class="login-section">
+    <div class="container">
+        <div class="login-form-container">
+            <form @onsubmit="HandleSubmit" class="login-form">
+                <div class="form-group">
+                    <label for="email">Email *</label>
+                    <input type="email" id="email" @bind="model.Email" required />
+                    @if (validationErrors.TryGetValue("Email", out var emailError))
+                    {
+                        <span class="field-validation-error">@emailError</span>
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Пароль *</label>
+                    <input type="password" id="password" @bind="model.Password" required />
+                    @if (validationErrors.TryGetValue("Password", out var passwordError))
+                    {
+                        <span class="field-validation-error">@passwordError</span>
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" @bind="model.RememberMe" />
+                        Запомнить меня
+                    </label>
+                </div>
+
+                @if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    <div class="error-message">
+                        @errorMessage
+                    </div>
+                }
+
+                <button type="submit" class="btn btn-primary" disabled="@isLoading">
+                    @if (isLoading)
+                    {
+                        <span>Вход...</span>
+                    }
+                    else
+                    {
+                        <span>Войти</span>
+                    }
+                </button>
+
+                <div class="form-footer">
+                    <p>Нет аккаунта? <a href="/register">Зарегистрироваться</a></p>
+                    <p><a href="/forgot-password">Забыли пароль?</a></p>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<style>
+.login-section {
+    padding: 3rem 0;
+}
+
+.login-form-container {
+    max-width: 400px;
+    margin: 0 auto;
+}
+
+.login-form {
+    background: white;
+    padding: 2rem;
+    border-radius: 10px;
+    box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+}
+
+.form-group {
+    margin-bottom: 1.5rem;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 0.5rem;
+    color: #2c3e50;
+    font-weight: 500;
+}
+
+.form-group input[type="email"],
+.form-group input[type="password"] {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid #dee2e6;
+    border-radius: 5px;
+    font-size: 1rem;
+    transition: border-color 0.3s;
+}
+
+.form-group input:focus {
+    outline: none;
+    border-color: #667eea;
+    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+}
+
+.checkbox-label {
+    display: flex !important;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+}
+
+.checkbox-label input[type="checkbox"] {
+    width: auto !important;
+    margin: 0;
+}
+
+.error-message {
+    background-color: #f8d7da;
+    color: #721c24;
+    padding: 0.75rem;
+    border-radius: 5px;
+    margin-bottom: 1rem;
+    border: 1px solid #f5c6cb;
+}
+
+.form-footer {
+    text-align: center;
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid #dee2e6;
+}
+
+.form-footer p {
+    margin-bottom: 0.5rem;
+}
+
+.form-footer a {
+    color: #667eea;
+    text-decoration: none;
+}
+
+.form-footer a:hover {
+    text-decoration: underline;
+}
+
+button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.field-validation-error {
+    color: #dc3545;
+    font-size: 0.875rem;
+    margin-top: 0.25rem;
+    display: block;
+}
+</style>
+
+@code {
+    private LoginModel model = new();
+    private bool isLoading = false;
+    private string errorMessage = string.Empty;
+    private Dictionary<string, string> validationErrors = new();
+
+    private async Task HandleSubmit()
+    {
+        isLoading = true;
+        errorMessage = string.Empty;
+        validationErrors.Clear();
+
+        // Простая валидация
+        if (string.IsNullOrWhiteSpace(model.Email))
+        {
+            validationErrors["Email"] = "Email обязателен";
+        }
+        else if (!model.Email.Contains("@") || !model.Email.Contains("."))
+        {
+            validationErrors["Email"] = "Некорректный email";
+        }
+        if (string.IsNullOrWhiteSpace(model.Password))
+        {
+            validationErrors["Password"] = "Пароль обязателен";
+        }
+
+        if (validationErrors.Any())
+        {
+            isLoading = false;
+            return;
+        }
+
+        try
+        {
+            var loginRequest = new LoginRequest
+            {
+                Email = model.Email,
+                Password = model.Password,
+                RememberMe = model.RememberMe
+            };
+
+            var response = await AuthService.LoginAsync(loginRequest);
+            
+            if (response != null && response.User != null)
+            {
+                // Перезагружаем состояние авторизации для обновления роли
+                await AuthService.InitializeAsync();
+                StateHasChanged();
+                
+                // Успешный вход - перенаправляем на профиль
+                await Task.Delay(100); // Небольшая задержка для обновления состояния
+                NavigationManager.NavigateTo("/profile", forceLoad: true);
+            }
+            else
+            {
+                errorMessage = "Неверный email или пароль";
+            }
+        }
+        catch (Exception)
+        {
+            errorMessage = "Произошла ошибка при входе. Попробуйте еще раз.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    public class LoginModel
+    {
+        [Required(ErrorMessage = "Email обязателен")]
+        [EmailAddress(ErrorMessage = "Некорректный email")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Пароль обязателен")]
+        public string Password { get; set; } = string.Empty;
+
+        public bool RememberMe { get; set; } = false;
+    }
+}
